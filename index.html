@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Goniometer</title>
+<meta name="claude:search" content="Goniometer for mobil til måling av leddutslag. Mål med telefonens bevegelsessensor eller ved å trykke tre punkter på et bilde, og samle resultatene i en liste.">
+<style>
+:root{--bg:#eef3f4;--card:#fff;--fg:#142b33;--mut:#4d666e;--acc:#0b6e75;--on:#fff;--line:#c5d5d8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1e23;--card:#172a30;--fg:#e6f1f2;--mut:#9db6bc;--acc:#5ccbd0;--on:#08262a;--line:#2e474e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1e23;--card:#172a30;--fg:#e6f1f2;--mut:#9db6bc;--acc:#5ccbd0;--on:#08262a;--line:#2e474e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px}
+h1{font-size:1.3rem;margin:0 0 12px}
+button,select,.file{font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 14px}
+button.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+select{width:100%;margin-bottom:8px}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+[aria-pressed=true]{border:2px solid var(--acc);font-weight:600}
+svg{display:block;width:100%}
+#val{font-size:4.5rem;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+p{color:var(--mut);margin:8px 0}
+canvas{width:100%;border-radius:10px;touch-action:manipulation}
+.file{display:block;text-align:center}
+ul{list-style:none;padding:0}li{padding:8px 0;border-bottom:1px solid var(--line)}
+textarea{width:100%;height:110px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Goniometer</h1>
+<select id="mov" aria-label="Bevegelse"></select>
+<div class="row" id="side"><button aria-pressed="true">Høyre</button><button aria-pressed="false">Venstre</button></div>
+<div class="row"><button id="mS" aria-pressed="true">Sensor</button><button id="mB" aria-pressed="false">Bilde</button></div>
+<svg viewBox="0 0 200 112" aria-hidden="true"><path d="M10 100A90 90 0 0 1 190 100" fill="none" stroke="var(--line)" stroke-width="10"/><line x1="100" y1="100" x2="15" y2="100" stroke="var(--mut)" stroke-width="4"/><line id="arm" x1="100" y1="100" x2="15" y2="100" stroke="var(--acc)" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="var(--fg)"/></svg>
+<div id="val">–</div>
+
+<section id="S">
+<div class="row"><button id="zero" class="p">Nullstill</button><button id="hold">Frys</button></div>
+<p id="msg">Legg telefonens langside langs segmentet i startstilling, trykk Nullstill, og flytt telefonen med segmentet. Bevegelsen må skje i et loddrett plan.</p>
+</section>
+
+<section id="B" hidden>
+<label class="file">Ta eller velg bilde<input id="f" type="file" accept="image/*" hidden></label>
+<p id="step">Ta bildet vinkelrett på bevegelsesplanet.</p>
+<canvas id="c" hidden></canvas>
+</section>
+
+<div class="row"><button id="save" class="p">Lagre måling</button></div>
+<ul id="list"></ul>
+<div class="row"><button id="copy">Kopier liste</button><button id="clr">Tøm liste</button></div>
+<textarea id="out" hidden readonly></textarea>
+<p>Listen forsvinner når siden lukkes. Dette er et hjelpemiddel, så sammenlign med et vanlig goniometer før du stoler på tallene.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const M=[["Kne fleksjon",135],["Hofte fleksjon",120],["Hofte abduksjon",45],["Ankel dorsalfleksjon",20],["Ankel plantarfleksjon",50],["Skulder fleksjon",180],["Skulder abduksjon",180],["Skulder utrotasjon",90],["Skulder innrotasjon",70],["Albue fleksjon",150],["Håndledd fleksjon",80],["Håndledd ekstensjon",70],["Annet",0]];
+M.forEach(m=>$("mov").add(new Option(m[1]?`${m[0]} (normal ca. ${m[1]}°)`:m[0],m[0])));
+let side="Høyre",mode="S",g=null,z=null,held=false,val=null,got=false,list=[];
+function show(v){val=v;$("val").textContent=v===null?"–":v+"°";const a=(v||0)*Math.PI/180;$("arm").setAttribute("x2",100-85*Math.cos(a));$("arm").setAttribute("y2",100-85*Math.sin(a))}
+[...$("side").children].forEach(b=>b.onclick=()=>{side=b.textContent;[...$("side").children].forEach(x=>x.setAttribute("aria-pressed",x===b))});
+function setMode(m){mode=m;$("S").hidden=m!="S";$("B").hidden=m!="B";$("mS").setAttribute("aria-pressed",m=="S");$("mB").setAttribute("aria-pressed",m=="B");held=false;$("hold").textContent="Frys";pts=[];if(img)draw();show(null)}
+$("mS").onclick=()=>setMode("S");$("mB").onclick=()=>setMode("B");
+function motion(e){const a=e.accelerationIncludingGravity;if(!a||a.x===null)return;got=true;const n=[a.x,a.y,a.z];g=g?g.map((v,i)=>v*.8+n[i]*.2):n;
+if(mode!="S"||!z||held)return;const d=(g[0]*z[0]+g[1]*z[1]+g[2]*z[2])/(Math.hypot(...g)*Math.hypot(...z));show(Math.round(Math.acos(Math.max(-1,Math.min(1,d)))*180/Math.PI))}
+let listening=false;
+async function start(){if(listening)return true;const D=window.DeviceMotionEvent;if(!D)return false;
+try{if(D.requestPermission&&await D.requestPermission()!=="granted")return false}catch(e){return false}
+addEventListener("devicemotion",motion);listening=true;await new Promise(r=>setTimeout(r,500));return true}
+const fail="Får ikke tilgang til bevegelsessensoren her. Sjekk tillatelser i nettleseren, eller bruk Bilde.";
+$("zero").onclick=async()=>{if(!await start()||!got){$("msg").textContent=fail;return}z=g.slice();held=false;$("hold").textContent="Frys";show(0);$("msg").textContent="Nullstilt. Utfør bevegelsen og trykk Frys i ytterstilling."};
+$("hold").onclick=()=>{if(!z)return;held=!held;$("hold").textContent=held?"Fortsett":"Frys"};
+let img=null,pts=[];const c=$("c"),x=c.getContext("2d");
+const steps=["Trykk på et punkt langs det proksimale segmentet.","Trykk på leddaksen.","Trykk på et punkt langs det distale segmentet."];
+function draw(){x.drawImage(img,0,0,c.width,c.height);x.lineWidth=c.width/150;x.strokeStyle=x.fillStyle="#00e5ff";
+if(pts.length>1){x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.stroke()}pts.forEach(p=>{x.beginPath();x.arc(...p,c.width/70,0,7);x.fill()});$("step").textContent=steps[pts.length]||"Trykk på bildet for å starte på nytt."}
+$("f").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{img=i;const s=Math.min(1,1200/i.width);c.width=i.width*s;c.height=i.height*s;c.hidden=false;pts=[];show(null);draw()};i.src=r.result};r.readAsDataURL(f)};
+c.onclick=e=>{const r=c.getBoundingClientRect();if(pts.length==3){pts=[];show(null)}pts.push([(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]);draw();
+if(pts.length==3){const [a,o,b]=pts,u=Math.atan2(a[1]-o[1],a[0]-o[0]),v=Math.atan2(b[1]-o[1],b[0]-o[0]);let d=Math.abs(u-v)*180/Math.PI;if(d>180)d=360-d;show(Math.round(180-d));$("step").textContent=`Utslag fra rett linje: ${Math.round(180-d)}°. Indre vinkel: ${Math.round(d)}°. Trykk for ny måling.`}};
+function render(){$("list").replaceChildren(...list.map(t=>Object.assign(document.createElement("li"),{textContent:t})));$("out").hidden=true}
+$("save").onclick=()=>{if(val===null)return;list.push(`${$("mov").value}, ${side.toLowerCase()}: ${val}° (${mode=="S"?"sensor":"bilde"})`);render()};
+$("clr").onclick=()=>{list=[];render()};
+$("copy").onclick=async()=>{const t=list.join("\n");try{await navigator.clipboard.writeText(t);$("copy").textContent="Kopiert"}catch(e){$("out").hidden=false;$("out").value=t;$("out").select()}};
+</script>
+</body>
+</html>
